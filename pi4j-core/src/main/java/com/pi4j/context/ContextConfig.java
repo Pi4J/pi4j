@@ -7,8 +7,7 @@ import java.util.Collection;
 /**
  * Immutable, read-only view of the settings used to create a Pi4J {@link Context}. Produced by a
  * {@link ContextBuilder} (via {@link ContextBuilder#toConfig()}) and exposed through {@link Context#config()},
- * it captures auto-detection flags, the default platform, the manually added {@link Provider}s and the
- * user-supplied properties.
+ * it captures auto-detection flags, the shutdown hook setting, and the manually added {@link Provider}s.
  *
  * @see ContextBuilder
  * @see Context

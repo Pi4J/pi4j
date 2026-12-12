@@ -37,7 +37,7 @@ public interface Context extends Describable, IOCreator, ProviderProvider, Initi
 
     /**
      * Returns the immutable configuration that this context was created from, capturing auto-detection
-     * settings, the default platform, registered providers and user properties.
+     * settings, the shutdown hook setting, and manually added providers.
      *
      * @return the {@link ContextConfig} backing this context
      */
