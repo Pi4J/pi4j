@@ -10,8 +10,8 @@ import java.util.*;
 
 /**
  * Fluent builder used to configure and create a Pi4J {@link Context}. It accumulates settings such as
- * the default platform, auto-detection behaviour for platforms and providers, the shutdown hook, manually
- * added {@link Provider}s and user properties, and finally produces either a {@link ContextConfig} (via
+ * auto-detection behaviour for providers and mock plugins, the shutdown hook, and manually
+ * added {@link Provider}s, and finally produces either a {@link ContextConfig} (via
  * {@link #toConfig()}) or a fully initialized {@link Context} (via {@link #build()}). Obtain an instance
  * with {@link #newInstance()}.
  *
@@ -28,9 +28,6 @@ public class ContextBuilder {
 
     // extensibility modules
     protected Collection<Provider> providers = Collections.synchronizedList(new ArrayList<>());
-
-    // properties
-    protected Map<String,String> properties = Collections.synchronizedMap(new HashMap<>());
 
     // Add a field to store the GPIO chip name
     protected String gpioChipName;
