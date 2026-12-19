@@ -1,7 +1,9 @@
 package com.pi4j.util;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Objects;
 import java.util.concurrent.locks.LockSupport;
 
 /**
@@ -96,6 +98,23 @@ public class Delay {
     }
 
     /**
+     * Sets a delay from a {@link Duration} that will be materialized when {@link #materialize()} is called.
+     * <p>
+     * If a delay was set already previously, it will only be overridden if it results in a later "busyUntil" time.
+     *
+     * @param duration the delay duration
+     * @return this instance for method chaining
+     */
+    public Delay set(Duration duration) {
+        Objects.requireNonNull(duration, "duration must not be null");
+        Instant candidate = Instant.now().plus(duration);
+        if (candidate.isAfter(busyUntil)) {
+            busyUntil = candidate;
+        }
+        return this;
+    }
+
+    /**
      * Returns the instant up to which a delay is currently pending.
      *
      * @return the instant when the requested delay will be over; may be in the past (no delay pending) or the future
@@ -114,11 +133,15 @@ public class Delay {
      */
     public void materialize() {
         while (true) {
+            if (Thread.currentThread().isInterrupted()) {
+                throw new RuntimeException(new InterruptedException());
+            }
             long remaining = Instant.now().until(busyUntil, ChronoUnit.NANOS);
             if (remaining < 0) {
                 break;
             } else if (highPrecision && remaining <= MAX_ACTIVE_WAITING_NANOS) {
                 // Keep waiting actively
+                Thread.onSpinWait();
             } else if (remaining <= MAX_PARKING_NANOS) {
                 LockSupport.parkNanos(remaining - (highPrecision ? MAX_ACTIVE_WAITING_NANOS : 0));
             } else {
