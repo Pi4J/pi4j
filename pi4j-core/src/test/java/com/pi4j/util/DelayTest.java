@@ -66,7 +66,7 @@ class DelayTest {
         });
 
         assertTrue(started.await(1, TimeUnit.SECONDS));
-        Thread.sleep(10);
+        awaitTimedWaiting(worker);
         long interruptStart = System.nanoTime();
         worker.interrupt();
         worker.join(1000);
@@ -98,7 +98,7 @@ class DelayTest {
         });
 
         assertTrue(started.await(1, TimeUnit.SECONDS));
-        Thread.sleep(20);
+        awaitTimedWaiting(worker);
         long interruptStart = System.nanoTime();
         worker.interrupt();
         worker.join(1000);
@@ -109,5 +109,13 @@ class DelayTest {
         assertInstanceOf(InterruptedException.class, thrown.get().getCause());
         assertTrue(interruptedPreserved.get());
         assertTrue(stopLatencyMillis < 200, "Expected prompt abort on sleep interrupt, took " + stopLatencyMillis + "ms");
+    }
+
+    private static void awaitTimedWaiting(Thread worker) {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(1);
+        while (worker.getState() != Thread.State.TIMED_WAITING && System.nanoTime() < deadline) {
+            Thread.onSpinWait();
+        }
+        assertEquals(Thread.State.TIMED_WAITING, worker.getState(), "Worker should be blocked in materialize()");
     }
 }

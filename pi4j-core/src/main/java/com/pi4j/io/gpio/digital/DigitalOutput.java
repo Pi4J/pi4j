@@ -83,8 +83,7 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
     @Deprecated(since = "5.0")
     default DigitalOutput pulse(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
         Duration step = validateInterval(interval, unit);
-        SignalPattern.pulse(step, state.isHigh())
-            .run(b -> this.state(b ? DigitalState.HIGH : DigitalState.LOW));
+        SignalPattern.pulse(step, state.isHigh()).run(this::setPhysicalState);
         invokeCallback(callback, "pulse");
         return this;
     }
@@ -103,7 +102,7 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
     default Future<?> pulseAsync(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
         Duration step = validateInterval(interval, unit);
         return SignalPattern.pulse(step, state.isHigh()).runAsync(
-            b -> this.state(b ? DigitalState.HIGH : DigitalState.LOW),
+            this::setPhysicalState,
             callback != null ? () -> invokeCallback(callback, "pulse") : null
         );
     }
@@ -122,8 +121,7 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
     @Deprecated(since = "5.0")
     default DigitalOutput blink(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
         Duration step = validateBlink(delay, duration, unit);
-        SignalPattern.of(state.isHigh(), step, step).repeat(duration)
-            .run(b -> this.state(b ? DigitalState.HIGH : DigitalState.LOW));
+        SignalPattern.of(state.isHigh(), step, step).repeat(duration).run(this::setPhysicalState);
         invokeCallback(callback, "blink");
         return this;
     }
@@ -143,7 +141,7 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
         Duration step = validateBlink(delay, duration, unit);
         return SignalPattern.of(state.isHigh(), step, step).repeat(duration).runAsync(
-            b -> this.state(b ? DigitalState.HIGH : DigitalState.LOW),
+            this::setPhysicalState,
             callback != null ? () -> invokeCallback(callback, "blink") : null
         );
     }
@@ -434,6 +432,10 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
     @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit, DigitalState state){
         return this.blinkAsync(delay, duration, unit, state, null);
+    }
+
+    private void setPhysicalState(Boolean high) {
+        this.state(Boolean.TRUE.equals(high) ? DigitalState.HIGH : DigitalState.LOW);
     }
 
     private static Duration validateInterval(int interval, TimeUnit unit) {

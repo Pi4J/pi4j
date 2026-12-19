@@ -19,20 +19,20 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-public class DigitalOutputTest {
+class DigitalOutputTest {
 
     private Context pi4j;
 
     @BeforeEach
-    public void beforeTest() throws Pi4JException {
+    void beforeTest() throws Pi4JException {
         pi4j = new MockContext();
     }
 
     @AfterEach
-    public void afterTest() {
+    void afterTest() {
         try {
             pi4j.shutdown();
-        } catch (Pi4JException e) { /* do nothing */ }
+        } catch (Pi4JException _) { /* do nothing */ }
     }
 
     private DigitalOutput createOutput(DigitalState onState) {
@@ -47,7 +47,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testPulseHighPreservesPhysicalDigitalState() {
+    void testPulseHighPreservesPhysicalDigitalState() {
         // Even with active-low onState, legacy pulse drives physical HIGH then LOW
         var output = createOutput(DigitalState.LOW);
         List<DigitalState> transitions = new CopyOnWriteArrayList<>();
@@ -65,7 +65,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testPulseLowPreservesPhysicalDigitalState() {
+    void testPulseLowPreservesPhysicalDigitalState() {
         var output = createOutput(DigitalState.LOW);
         List<DigitalState> transitions = new CopyOnWriteArrayList<>();
         output.addListener(e -> transitions.add(e.state()));
@@ -77,7 +77,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testBlinkCyclesAndInvokesCallback() {
+    void testBlinkCyclesAndInvokesCallback() {
         var output = createOutput(DigitalState.HIGH);
         List<DigitalState> transitions = new CopyOnWriteArrayList<>();
         output.addListener(e -> transitions.add(e.state()));
@@ -97,7 +97,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testPulseAsyncExecutesAndInvokesCallback() throws Exception {
+    void testPulseAsyncExecutesAndInvokesCallback() throws Exception {
         var output = createOutput(DigitalState.HIGH);
         List<DigitalState> transitions = new CopyOnWriteArrayList<>();
         output.addListener(e -> transitions.add(e.state()));
@@ -115,7 +115,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testBlinkAsyncExecutesAndInvokesCallback() throws Exception {
+    void testBlinkAsyncExecutesAndInvokesCallback() throws Exception {
         var output = createOutput(DigitalState.HIGH);
         List<DigitalState> transitions = new CopyOnWriteArrayList<>();
         output.addListener(e -> transitions.add(e.state()));
@@ -136,7 +136,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testBlinkAsyncCanBeCancelledWithoutInvokingCallback() throws Exception {
+    void testBlinkAsyncCanBeCancelledWithoutInvokingCallback() throws Exception {
         var output = createOutput(DigitalState.HIGH);
         CountDownLatch started = new CountDownLatch(1);
         output.addListener(e -> started.countDown());
@@ -155,7 +155,7 @@ public class DigitalOutputTest {
 
     @Test
     @SuppressWarnings("deprecation")
-    public void testLegacyOperationsValidateArgumentsEagerly() {
+    void testLegacyOperationsValidateArgumentsEagerly() {
         var output = createOutput(DigitalState.HIGH);
 
         assertThrows(IllegalArgumentException.class, () -> output.pulse(0, TimeUnit.MILLISECONDS));

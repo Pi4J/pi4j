@@ -122,15 +122,19 @@ class SignalPatternTest {
     @Test
     void validatesArguments() {
         Duration step = Duration.ofMillis(10);
-        assertThrows(IllegalArgumentException.class, () -> SignalPattern.of());
+        Duration negative = Duration.ofMillis(-5);
+        SignalPattern blink = SignalPattern.blink(step);
+        SignalPattern pulse = SignalPattern.pulse(step);
+
+        assertThrows(IllegalArgumentException.class, SignalPattern::of);
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.of((Duration) null));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.of(Duration.ZERO));
-        assertThrows(IllegalArgumentException.class, () -> SignalPattern.of(Duration.ofMillis(-5)));
+        assertThrows(IllegalArgumentException.class, () -> SignalPattern.of(negative));
 
-        assertThrows(IllegalArgumentException.class, () -> SignalPattern.blink(step).repeat(0));
-        assertThrows(IllegalArgumentException.class, () -> SignalPattern.blink(step).repeat(-1));
-        assertThrows(IllegalStateException.class, () -> SignalPattern.pulse(step).repeat(2));
-        assertThrows(IllegalStateException.class, () -> SignalPattern.pulse(step).repeatForever());
+        assertThrows(IllegalArgumentException.class, () -> blink.repeat(0));
+        assertThrows(IllegalArgumentException.class, () -> blink.repeat(-1));
+        assertThrows(IllegalStateException.class, () -> pulse.repeat(2));
+        assertThrows(IllegalStateException.class, pulse::repeatForever);
 
         assertThrows(NullPointerException.class, () -> SignalPattern.fromBits((String) null, step));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits("", step));
@@ -139,7 +143,7 @@ class SignalPatternTest {
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits("10", Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits(step));
 
-        assertThrows(NullPointerException.class, () -> SignalPattern.pulse(step).run(null));
+        assertThrows(NullPointerException.class, () -> pulse.run(null));
     }
 
     @Test
@@ -147,7 +151,7 @@ class SignalPatternTest {
         List<Boolean> states = new CopyOnWriteArrayList<>();
         AtomicBoolean completed = new AtomicBoolean(false);
 
-        Future<?> future = SignalPattern.blink(Duration.ofMillis(5))
+        Future<Void> future = SignalPattern.blink(Duration.ofMillis(5))
             .repeat(2)
             .runAsync(states::add, () -> completed.set(true));
 
@@ -161,7 +165,7 @@ class SignalPatternTest {
         CountDownLatch firstTransitions = new CountDownLatch(3);
         AtomicBoolean completed = new AtomicBoolean(false);
 
-        Future<?> future = SignalPattern.blink(Duration.ofMillis(10))
+        Future<Void> future = SignalPattern.blink(Duration.ofMillis(10))
             .repeatForever()
             .runAsync(b -> firstTransitions.countDown(), () -> completed.set(true));
 
@@ -175,7 +179,7 @@ class SignalPatternTest {
     void runAsyncSupportsCustomExecutor() throws Exception {
         List<Boolean> states = new CopyOnWriteArrayList<>();
         try (ExecutorService executor = Executors.newSingleThreadExecutor()) {
-            Future<?> future = SignalPattern.pulse(Duration.ofMillis(5)).runAsync(states::add, executor);
+            Future<Void> future = SignalPattern.pulse(Duration.ofMillis(5)).runAsync(states::add, executor);
             future.get(2, TimeUnit.SECONDS);
         }
         assertEquals(List.of(true, false), states);

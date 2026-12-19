@@ -156,9 +156,7 @@ public final class SignalPattern {
                 bits[count++] = true;
             } else if (c == '0') {
                 bits[count++] = false;
-            } else if (c == '_' || Character.isWhitespace(c)) {
-                continue;
-            } else {
+            } else if (c != '_' && !Character.isWhitespace(c)) {
                 throw new IllegalArgumentException("Unexpected character '" + c + "' in bit pattern at index " + i + ".");
             }
         }
@@ -345,7 +343,7 @@ public final class SignalPattern {
      * @param target the consumer receiving each boolean state transition
      * @return a {@link Future} representing the asynchronous execution
      */
-    public Future<?> runAsync(Consumer<Boolean> target) {
+    public Future<Void> runAsync(Consumer<Boolean> target) {
         return runAsync(target, null, DEFAULT_EXECUTOR);
     }
 
@@ -356,7 +354,7 @@ public final class SignalPattern {
      * @param executor the executor to submit the task to
      * @return a {@link Future} representing the asynchronous execution
      */
-    public Future<?> runAsync(Consumer<Boolean> target, ExecutorService executor) {
+    public Future<Void> runAsync(Consumer<Boolean> target, ExecutorService executor) {
         return runAsync(target, null, executor);
     }
 
@@ -368,7 +366,7 @@ public final class SignalPattern {
      * @param onComplete an optional completion action, or {@code null}
      * @return a {@link Future} representing the asynchronous execution
      */
-    public Future<?> runAsync(Consumer<Boolean> target, Runnable onComplete) {
+    public Future<Void> runAsync(Consumer<Boolean> target, Runnable onComplete) {
         return runAsync(target, onComplete, DEFAULT_EXECUTOR);
     }
 
@@ -381,7 +379,7 @@ public final class SignalPattern {
      * @param executor   the executor to submit the task to
      * @return a {@link Future} representing the asynchronous execution
      */
-    public Future<?> runAsync(Consumer<Boolean> target, Runnable onComplete, ExecutorService executor) {
+    public Future<Void> runAsync(Consumer<Boolean> target, Runnable onComplete, ExecutorService executor) {
         Objects.requireNonNull(target, "target must not be null");
         Objects.requireNonNull(executor, "executor must not be null");
         return executor.submit(() -> {
@@ -389,7 +387,7 @@ public final class SignalPattern {
             if (onComplete != null) {
                 onComplete.run();
             }
-        });
+        }, null);
     }
 
     @Override
