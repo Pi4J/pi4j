@@ -28,6 +28,16 @@ class DelayTest {
     }
 
     @Test
+    void setKeepsLaterDeadlineAndReportsBusyUntil() {
+        Delay delay = new Delay();
+        delay.setMillis(500);
+        var initialDeadline = delay.getBusyUntil();
+        delay.setMillis(10);
+        // Shorter delay should not pull the pending deadline backward
+        assertFalse(delay.getBusyUntil().isBefore(initialDeadline.minusMillis(5)));
+    }
+
+    @Test
     void materializeAbortsImmediatelyWhenAlreadyInterrupted() {
         for (boolean highPrecision : new boolean[]{false, true}) {
             Delay delay = new Delay(highPrecision);

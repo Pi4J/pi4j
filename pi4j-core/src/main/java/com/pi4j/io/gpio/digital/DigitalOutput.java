@@ -82,8 +82,8 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      */
     @Deprecated(since = "5.0")
     default DigitalOutput pulse(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        Duration step = validateInterval(interval, unit);
-        SignalPattern.pulse(step, state.isHigh()).run(this::setPhysicalState);
+        long stepNanos = validateIntervalNanos(interval, unit);
+        SignalPattern.ofNanos(state.isHigh(), stepNanos).run(this::setPhysicalState);
         invokeCallback(callback, "pulse");
         return this;
     }
@@ -100,8 +100,8 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      */
     @Deprecated(since = "5.0")
     default Future<?> pulseAsync(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        Duration step = validateInterval(interval, unit);
-        return SignalPattern.pulse(step, state.isHigh()).runAsync(
+        long stepNanos = validateIntervalNanos(interval, unit);
+        return SignalPattern.ofNanos(state.isHigh(), stepNanos).runAsync(
             this::setPhysicalState,
             callback != null ? () -> invokeCallback(callback, "pulse") : null
         );
@@ -120,8 +120,8 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      */
     @Deprecated(since = "5.0")
     default DigitalOutput blink(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        Duration step = validateBlink(delay, duration, unit);
-        SignalPattern.of(state.isHigh(), step, step).repeat(duration).run(this::setPhysicalState);
+        long stepNanos = validateBlinkNanos(delay, duration, unit);
+        SignalPattern.ofNanos(state.isHigh(), stepNanos, stepNanos).repeat(duration).run(this::setPhysicalState);
         invokeCallback(callback, "blink");
         return this;
     }
@@ -139,8 +139,8 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      */
     @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        Duration step = validateBlink(delay, duration, unit);
-        return SignalPattern.of(state.isHigh(), step, step).repeat(duration).runAsync(
+        long stepNanos = validateBlinkNanos(delay, duration, unit);
+        return SignalPattern.ofNanos(state.isHigh(), stepNanos, stepNanos).repeat(duration).runAsync(
             this::setPhysicalState,
             callback != null ? () -> invokeCallback(callback, "blink") : null
         );
@@ -438,29 +438,29 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
         this.state(Boolean.TRUE.equals(high) ? DigitalState.HIGH : DigitalState.LOW);
     }
 
-    private static Duration validateInterval(int interval, TimeUnit unit) {
+    private static long validateIntervalNanos(int interval, TimeUnit unit) {
         if (interval <= 0) {
             throw new IllegalArgumentException("A time interval of zero or less is not supported.");
         }
-        return validateTimeUnit(interval, unit);
+        return validateTimeUnitNanos(interval, unit);
     }
 
-    private static Duration validateBlink(int delay, int duration, TimeUnit unit) {
+    private static long validateBlinkNanos(int delay, int duration, TimeUnit unit) {
         if (delay <= 0) {
             throw new IllegalArgumentException("A time interval of zero or less is not supported.");
         }
         if (duration <= 0) {
             throw new IllegalArgumentException("A time duration of zero or less is not supported.");
         }
-        return validateTimeUnit(delay, unit);
+        return validateTimeUnitNanos(delay, unit);
     }
 
-    private static Duration validateTimeUnit(int interval, TimeUnit unit) {
+    private static long validateTimeUnitNanos(int interval, TimeUnit unit) {
         return switch (unit) {
             case NANOSECONDS -> throw new IllegalArgumentException("TimeUnit.NANOSECONDS is not supported.");
             case MICROSECONDS -> throw new IllegalArgumentException("TimeUnit.MICROSECONDS is not supported.");
             case DAYS -> throw new IllegalArgumentException("TimeUnit.DAYS is not supported.");
-            default -> Duration.ofMillis(unit.toMillis(interval));
+            default -> unit.toNanos(interval);
         };
     }
 

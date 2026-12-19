@@ -117,6 +117,30 @@ class SignalPatternTest {
         SignalPattern pattern = SignalPattern.of(raw);
         raw[0] = Duration.ofSeconds(99);
         assertEquals(Duration.ofMillis(10), pattern.durations().getFirst());
+
+        long[] rawNanos = {1_000_000L, 2_000_000L};
+        SignalPattern nanosPattern = SignalPattern.ofNanos(rawNanos);
+        rawNanos[0] = 99_000_000L;
+        long[] exported = nanosPattern.durationsNanos();
+        assertArrayEquals(new long[]{1_000_000L, 2_000_000L}, exported);
+        exported[0] = 42L;
+        assertEquals(1_000_000L, nanosPattern.durationsNanos()[0]);
+    }
+
+    @Test
+    void nanosFactoriesMatchDurationFactories() {
+        assertEquals(
+            SignalPattern.of(Duration.ofMillis(10), Duration.ofMillis(20)),
+            SignalPattern.ofNanos(10_000_000L, 20_000_000L)
+        );
+        assertEquals(
+            SignalPattern.fromBits("110100", Duration.ofMillis(5)),
+            SignalPattern.fromBitsNanos("110100", 5_000_000L)
+        );
+        assertEquals(
+            SignalPattern.fromBits(Duration.ofMillis(5), true, false, true),
+            SignalPattern.fromBitsNanos(5_000_000L, true, false, true)
+        );
     }
 
     @Test
@@ -127,6 +151,9 @@ class SignalPatternTest {
         SignalPattern pulse = SignalPattern.pulse(step);
 
         assertThrows(IllegalArgumentException.class, SignalPattern::of);
+        assertThrows(IllegalArgumentException.class, SignalPattern::ofNanos);
+        assertThrows(IllegalArgumentException.class, () -> SignalPattern.ofNanos(0L));
+        assertThrows(IllegalArgumentException.class, () -> SignalPattern.ofNanos(-1L));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.of((Duration) null));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.of(Duration.ZERO));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.of(negative));
@@ -141,7 +168,9 @@ class SignalPatternTest {
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits(" _ ", step));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits("102", step));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits("10", Duration.ZERO));
+        assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBitsNanos("10", 0L));
         assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBits(step));
+        assertThrows(IllegalArgumentException.class, () -> SignalPattern.fromBitsNanos(1_000L));
 
         assertThrows(NullPointerException.class, () -> pulse.run(null));
     }

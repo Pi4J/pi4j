@@ -1,7 +1,6 @@
 package com.pi4j.util;
 
 import java.time.Duration;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
@@ -15,8 +14,8 @@ import java.util.function.Consumer;
  * generating pulses, playing Morse code, or driving any binary output ({@code Consumer<Boolean>}, such as
  * {@code output::setState}).
  * <p>
- * Internally, a pattern is represented as an initial boolean state and a non-empty sequence of positive hold
- * durations between state changes:
+ * Internally, a pattern is stored as an initial boolean state and a primitive {@code long[]} of positive hold
+ * durations in nanoseconds between state changes:
  * <ul>
  *     <li><b>Single-shot (odd length):</b> holds each state for its corresponding duration and finishes by
  *     toggling to the inverse state without sleeping afterward. For example, {@link #pulse(Duration)} has a single
@@ -26,12 +25,14 @@ import java.util.function.Consumer;
  *     state change is skipped (sleeps occur strictly between state changes).</li>
  * </ul>
  * <p>
- * Bit-vector patterns supplied via {@link #fromBits(String, Duration)} or {@link #fromBits(Duration, boolean...)}
- * are run-length encoded into alternating durations at construction time so consecutive identical bits coalesce
- * into a single write and wait.
+ * Bit-vector patterns supplied via {@link #fromBits(String, Duration)}, {@link #fromBits(Duration, boolean...)},
+ * {@link #fromBitsNanos(String, long)}, or {@link #fromBitsNanos(long, boolean...)} are run-length encoded into
+ * alternating nanosecond durations at construction time so consecutive identical bits coalesce into a single write
+ * and wait.
  * <p>
  * Instances are immutable and thread-safe and may be reused across multiple targets or stored as constants.
- * Timing is performed with {@link Delay}, overlapping target I/O latency with each step duration.
+ * Timing is performed with {@link Delay}, overlapping target I/O latency with each step duration with zero
+ * per-step heap allocations.
  */
 public final class SignalPattern {
 
@@ -41,32 +42,66 @@ public final class SignalPattern {
     private static final ExecutorService DEFAULT_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
 
     private final boolean initialState;
-    private final Duration[] durations;
+    private final long[] durationsNanos;
     private final int repeatCount;
     private final boolean highPrecision;
 
-    private SignalPattern(boolean initialState, Duration[] durations, int repeatCount, boolean highPrecision) {
-        if (durations == null || durations.length == 0) {
-            throw new IllegalArgumentException("At least one duration is required.");
-        }
-        Duration[] copy = new Duration[durations.length];
-        for (int i = 0; i < durations.length; i++) {
-            Duration d = durations[i];
-            if (d == null || d.isNegative() || d.isZero()) {
-                throw new IllegalArgumentException("All durations must be positive (index " + i + ").");
+    private SignalPattern(
+        boolean initialState,
+        long[] durationsNanos,
+        int repeatCount,
+        boolean highPrecision,
+        boolean copyAndValidateDurations
+    ) {
+        long[] stored;
+        if (copyAndValidateDurations) {
+            if (durationsNanos == null || durationsNanos.length == 0) {
+                throw new IllegalArgumentException("At least one duration is required.");
             }
-            copy[i] = d;
+            stored = new long[durationsNanos.length];
+            for (int i = 0; i < durationsNanos.length; i++) {
+                long nanos = durationsNanos[i];
+                if (nanos <= 0) {
+                    throw new IllegalArgumentException("All durations must be positive (index " + i + ").");
+                }
+                stored[i] = nanos;
+            }
+        } else {
+            stored = durationsNanos;
         }
         if (repeatCount != REPEAT_FOREVER && repeatCount < 1) {
             throw new IllegalArgumentException("Repeat count must be >= 1 or REPEAT_FOREVER.");
         }
-        if (repeatCount != 1 && (copy.length & 1) != 0) {
+        if (repeatCount != 1 && (stored.length & 1) != 0) {
             throw new IllegalStateException("Repeating patterns must have an even number of durations.");
         }
         this.initialState = initialState;
-        this.durations = copy;
+        this.durationsNanos = stored;
         this.repeatCount = repeatCount;
         this.highPrecision = highPrecision;
+    }
+
+    /**
+     * Creates a single-shot pattern starting {@code true} with the given alternating nanosecond durations between
+     * state changes.
+     *
+     * @param durationsNanos one or more positive durations in nanoseconds
+     * @return a new {@code SignalPattern}
+     */
+    public static SignalPattern ofNanos(long... durationsNanos) {
+        return ofNanos(true, durationsNanos);
+    }
+
+    /**
+     * Creates a single-shot pattern starting from {@code initialState} with the given alternating nanosecond
+     * durations between state changes.
+     *
+     * @param initialState   the starting state
+     * @param durationsNanos one or more positive durations in nanoseconds
+     * @return a new {@code SignalPattern}
+     */
+    public static SignalPattern ofNanos(boolean initialState, long... durationsNanos) {
+        return new SignalPattern(initialState, durationsNanos, 1, false, true);
     }
 
     /**
@@ -88,7 +123,14 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern of(boolean initialState, Duration... durations) {
-        return new SignalPattern(initialState, durations, 1, false);
+        if (durations == null || durations.length == 0) {
+            throw new IllegalArgumentException("At least one duration is required.");
+        }
+        long[] nanos = new long[durations.length];
+        for (int i = 0; i < durations.length; i++) {
+            nanos[i] = toPositiveNanos(durations[i], i);
+        }
+        return new SignalPattern(initialState, nanos, 1, false, false);
     }
 
     /**
@@ -109,7 +151,8 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern pulse(Duration duration, boolean state) {
-        return new SignalPattern(state, new Duration[]{duration}, 1, false);
+        long nanos = toPositiveNanos(duration, 0);
+        return new SignalPattern(state, new long[]{nanos}, 1, false, false);
     }
 
     /**
@@ -120,7 +163,8 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern blink(Duration duration) {
-        return blink(duration, duration);
+        long nanos = toPositiveNanos(duration, 0);
+        return new SignalPattern(true, new long[]{nanos, nanos}, 1, false, false);
     }
 
     /**
@@ -132,7 +176,9 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern blink(Duration onDuration, Duration offDuration) {
-        return new SignalPattern(true, new Duration[]{onDuration, offDuration}, 1, false);
+        long onNanos = toPositiveNanos(onDuration, 0);
+        long offNanos = toPositiveNanos(offDuration, 1);
+        return new SignalPattern(true, new long[]{onNanos, offNanos}, 1, false, false);
     }
 
     /**
@@ -145,8 +191,21 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern fromBits(String pattern, Duration stepDuration) {
+        return fromBitsNanos(pattern, toPositiveStepNanos(stepDuration));
+    }
+
+    /**
+     * Creates a pattern by run-length encoding a bit string using a nanosecond step duration.
+     * Characters {@code '1'} and {@code '0'} represent {@code true} and {@code false}; whitespace and underscores
+     * ({@code '_'}) are ignored as visual separators.
+     *
+     * @param pattern   the bit string containing at least one {@code '0'} or {@code '1'}
+     * @param stepNanos the positive duration of a single bit in nanoseconds
+     * @return a new {@code SignalPattern}
+     */
+    public static SignalPattern fromBitsNanos(String pattern, long stepNanos) {
         Objects.requireNonNull(pattern, "pattern must not be null");
-        validateStepDuration(stepDuration);
+        validateStepNanos(stepNanos);
 
         boolean[] bits = new boolean[pattern.length()];
         int count = 0;
@@ -163,7 +222,7 @@ public final class SignalPattern {
         if (count == 0) {
             throw new IllegalArgumentException("Bit pattern must contain at least one '0' or '1'.");
         }
-        return fromBitsRange(stepDuration, bits, count);
+        return fromBitsRange(stepNanos, bits, count);
     }
 
     /**
@@ -174,35 +233,62 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public static SignalPattern fromBits(Duration stepDuration, boolean... bits) {
-        validateStepDuration(stepDuration);
+        return fromBitsNanos(toPositiveStepNanos(stepDuration), bits);
+    }
+
+    /**
+     * Creates a pattern by run-length encoding a sequence of boolean bit values using a nanosecond step duration.
+     *
+     * @param stepNanos the positive duration of a single bit in nanoseconds
+     * @param bits      one or more bit values
+     * @return a new {@code SignalPattern}
+     */
+    public static SignalPattern fromBitsNanos(long stepNanos, boolean... bits) {
+        validateStepNanos(stepNanos);
         if (bits == null || bits.length == 0) {
             throw new IllegalArgumentException("At least one bit is required.");
         }
-        return fromBitsRange(stepDuration, bits, bits.length);
+        return fromBitsRange(stepNanos, bits, bits.length);
     }
 
-    private static void validateStepDuration(Duration stepDuration) {
+    private static long toPositiveNanos(Duration duration, int index) {
+        if (duration == null || duration.isNegative() || duration.isZero()) {
+            throw new IllegalArgumentException("All durations must be positive (index " + index + ").");
+        }
+        return duration.toNanos();
+    }
+
+    private static long toPositiveStepNanos(Duration stepDuration) {
         if (stepDuration == null || stepDuration.isNegative() || stepDuration.isZero()) {
+            throw new IllegalArgumentException("Step duration must be positive.");
+        }
+        return stepDuration.toNanos();
+    }
+
+    private static void validateStepNanos(long stepNanos) {
+        if (stepNanos <= 0) {
             throw new IllegalArgumentException("Step duration must be positive.");
         }
     }
 
-    private static SignalPattern fromBitsRange(Duration stepDuration, boolean[] bits, int length) {
+    private static SignalPattern fromBitsRange(long stepNanos, boolean[] bits, int length) {
         boolean first = bits[0];
-        List<Duration> runs = new ArrayList<>();
+        long[] runs = new long[length];
+        int runCount = 0;
         boolean current = first;
         long runLength = 1;
         for (int i = 1; i < length; i++) {
             if (bits[i] == current) {
                 runLength++;
             } else {
-                runs.add(stepDuration.multipliedBy(runLength));
+                runs[runCount++] = Math.multiplyExact(stepNanos, runLength);
                 current = bits[i];
                 runLength = 1;
             }
         }
-        runs.add(stepDuration.multipliedBy(runLength));
-        return new SignalPattern(first, runs.toArray(Duration[]::new), 1, false);
+        runs[runCount++] = Math.multiplyExact(stepNanos, runLength);
+        long[] trimmed = (runCount == length) ? runs : Arrays.copyOf(runs, runCount);
+        return new SignalPattern(first, trimmed, 1, false, false);
     }
 
     /**
@@ -216,7 +302,7 @@ public final class SignalPattern {
         if (count < 1) {
             throw new IllegalArgumentException("Repeat count must be >= 1.");
         }
-        return new SignalPattern(initialState, durations, count, highPrecision);
+        return new SignalPattern(initialState, durationsNanos, count, highPrecision, false);
     }
 
     /**
@@ -226,7 +312,7 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public SignalPattern repeatForever() {
-        return new SignalPattern(initialState, durations, REPEAT_FOREVER, highPrecision);
+        return new SignalPattern(initialState, durationsNanos, REPEAT_FOREVER, highPrecision, false);
     }
 
     /**
@@ -235,7 +321,7 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public SignalPattern inverted() {
-        return new SignalPattern(!initialState, durations, repeatCount, highPrecision);
+        return new SignalPattern(!initialState, durationsNanos, repeatCount, highPrecision, false);
     }
 
     /**
@@ -245,7 +331,7 @@ public final class SignalPattern {
      * @return a new {@code SignalPattern}
      */
     public SignalPattern highPrecision(boolean highPrecision) {
-        return new SignalPattern(initialState, durations, repeatCount, highPrecision);
+        return new SignalPattern(initialState, durationsNanos, repeatCount, highPrecision, false);
     }
 
     /**
@@ -258,12 +344,25 @@ public final class SignalPattern {
     }
 
     /**
+     * Returns a defensive copy of the alternating hold durations between state changes, in nanoseconds.
+     *
+     * @return the positive hold durations in nanoseconds
+     */
+    public long[] durationsNanos() {
+        return durationsNanos.clone();
+    }
+
+    /**
      * Returns an unmodifiable view of the alternating hold durations between state changes.
      *
      * @return the positive hold durations
      */
     public List<Duration> durations() {
-        return List.of(durations);
+        Duration[] list = new Duration[durationsNanos.length];
+        for (int i = 0; i < durationsNanos.length; i++) {
+            list[i] = Duration.ofNanos(durationsNanos[i]);
+        }
+        return List.of(list);
     }
 
     /**
@@ -309,19 +408,19 @@ public final class SignalPattern {
         }
 
         Delay delay = new Delay(highPrecision);
-        boolean even = (durations.length & 1) == 0;
+        boolean even = (durationsNanos.length & 1) == 0;
         long iteration = 0;
 
         while (repeatCount == REPEAT_FOREVER || iteration < repeatCount) {
             boolean isLastIteration = (repeatCount != REPEAT_FOREVER) && (iteration == repeatCount - 1);
             boolean state = initialState;
 
-            for (int i = 0; i < durations.length; i++) {
-                boolean isFinalEvenPause = even && isLastIteration && (i == durations.length - 1);
+            for (int i = 0; i < durationsNanos.length; i++) {
+                boolean isFinalEvenPause = even && isLastIteration && (i == durationsNanos.length - 1);
                 if (isFinalEvenPause) {
                     target.accept(state);
                 } else {
-                    delay.set(durations[i]);
+                    delay.setNanos(durationsNanos[i]);
                     target.accept(state);
                     delay.materialize();
                 }
@@ -401,20 +500,20 @@ public final class SignalPattern {
         return initialState == other.initialState
             && repeatCount == other.repeatCount
             && highPrecision == other.highPrecision
-            && Arrays.equals(durations, other.durations);
+            && Arrays.equals(durationsNanos, other.durationsNanos);
     }
 
     @Override
     public int hashCode() {
         int result = Objects.hash(initialState, repeatCount, highPrecision);
-        return 31 * result + Arrays.hashCode(durations);
+        return 31 * result + Arrays.hashCode(durationsNanos);
     }
 
     @Override
     public String toString() {
         return "SignalPattern["
             + "initialState=" + initialState
-            + ", durations=" + Arrays.toString(durations)
+            + ", durationsNanos=" + Arrays.toString(durationsNanos)
             + ", repeat=" + (repeatCount == REPEAT_FOREVER ? "forever" : repeatCount)
             + ", highPrecision=" + highPrecision
             + "]";

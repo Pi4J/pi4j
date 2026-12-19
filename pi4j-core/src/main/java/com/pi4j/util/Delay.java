@@ -2,7 +2,6 @@ package com.pi4j.util;
 
 import java.time.Duration;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Objects;
 import java.util.concurrent.locks.LockSupport;
 
@@ -28,7 +27,7 @@ public class Delay {
     private static long MAX_PARKING_NANOS = 100_000_000;
 
     private final boolean highPrecision;
-    private Instant busyUntil = Instant.now();
+    private long busyUntilNanos = System.nanoTime();
 
     /**
      * Creates a delay that uses normal (low-precision) waiting, suitable when sub-millisecond accuracy is not
@@ -90,9 +89,9 @@ public class Delay {
      * @return this instance for method chaining
      */
     public Delay setNanos(long nanos) {
-        Instant candidate = Instant.now().plusNanos(nanos);
-        if (candidate.isAfter(busyUntil)) {
-            busyUntil = candidate;
+        long candidate = System.nanoTime() + nanos;
+        if (candidate - busyUntilNanos > 0) {
+            busyUntilNanos = candidate;
         }
         return this;
     }
@@ -107,11 +106,7 @@ public class Delay {
      */
     public Delay set(Duration duration) {
         Objects.requireNonNull(duration, "duration must not be null");
-        Instant candidate = Instant.now().plus(duration);
-        if (candidate.isAfter(busyUntil)) {
-            busyUntil = candidate;
-        }
-        return this;
+        return setNanos(duration.toNanos());
     }
 
     /**
@@ -120,7 +115,7 @@ public class Delay {
      * @return the instant when the requested delay will be over; may be in the past (no delay pending) or the future
      */
     public Instant getBusyUntil() {
-        return busyUntil;
+        return Instant.now().plusNanos(busyUntilNanos - System.nanoTime());
     }
 
     /**
@@ -136,8 +131,8 @@ public class Delay {
             if (Thread.currentThread().isInterrupted()) {
                 throw new RuntimeException(new InterruptedException());
             }
-            long remaining = Instant.now().until(busyUntil, ChronoUnit.NANOS);
-            if (remaining < 0) {
+            long remaining = busyUntilNanos - System.nanoTime();
+            if (remaining <= 0) {
                 break;
             } else if (highPrecision && remaining <= MAX_ACTIVE_WAITING_NANOS) {
                 // Keep waiting actively
