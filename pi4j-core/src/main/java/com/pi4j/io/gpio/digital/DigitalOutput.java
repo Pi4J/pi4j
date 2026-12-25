@@ -4,16 +4,18 @@ import com.pi4j.context.Context;
 import com.pi4j.io.OnOff;
 import com.pi4j.io.Output;
 import com.pi4j.io.exception.IOException;
+import com.pi4j.util.SignalPattern;
+import org.slf4j.LoggerFactory;
 
+import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 /**
  * Represents a digital output I/O instance, typically a single GPIO pin driven {@link DigitalState#HIGH} or
- * {@link DigitalState#LOW}. In addition to the basic {@code state(...)} operations it offers higher-level
- * convenience operations such as {@link #toggle()}, timed {@link #pulse(int, TimeUnit)} and repeating
- * {@link #blink(int, TimeUnit)}, each with blocking and asynchronous variants.
+ * {@link DigitalState#LOW}. For timed pulse, blink, or custom bit-sequence operations, prefer
+ * {@link SignalPattern}.
  */
 public interface DigitalOutput extends Digital<DigitalOutputConfig>,
         Output,
@@ -76,9 +78,14 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param callback an optional task invoked once the pulse completes, or {@code null} for none
      * @return this instance for method chaining
      * @throws IOException if the underlying hardware cannot be written
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput pulse(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        return DigitalOutputOperations.pulse(this, interval, unit, state, callback);
+        long stepNanos = validateIntervalNanos(interval, unit);
+        SignalPattern.ofNanos(state.isHigh(), stepNanos).run(this::setPhysicalState);
+        invokeCallback(callback, "pulse");
+        return this;
     }
     /**
      * Performs the same operation as {@link #pulse(int, TimeUnit, DigitalState, Callable)} but on a background
@@ -89,9 +96,15 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param state    the state to hold during the pulse
      * @param callback an optional task invoked once the pulse completes, or {@code null} for none
      * @return a {@link Future} that can be used to cancel or await completion of the pulse
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> pulseAsync(int interval, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        return DigitalOutputOperations.pulseAsync(this, interval, unit, state, callback);
+        long stepNanos = validateIntervalNanos(interval, unit);
+        return SignalPattern.ofNanos(state.isHigh(), stepNanos).runAsync(
+            this::setPhysicalState,
+            callback != null ? () -> invokeCallback(callback, "pulse") : null
+        );
     }
     /**
      * Drives the output to the given initial state and then toggles it repeatedly, producing a square wave,
@@ -103,9 +116,14 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param state    the initial state before toggling begins
      * @param callback an optional task invoked once the blinking completes, or {@code null} for none
      * @return this instance for method chaining
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#repeat(int)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput blink(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-      return DigitalOutputOperations.blink(this, delay, duration, unit, state, callback);
+        long stepNanos = validateBlinkNanos(delay, duration, unit);
+        SignalPattern.ofNanos(state.isHigh(), stepNanos, stepNanos).repeat(duration).run(this::setPhysicalState);
+        invokeCallback(callback, "blink");
+        return this;
     }
     /**
      * Performs the same operation as {@link #blink(int, int, TimeUnit, DigitalState, Callable)} but on a
@@ -117,9 +135,15 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param state    the initial state before toggling begins
      * @param callback an optional task invoked once the blinking completes, or {@code null} for none
      * @return a {@link Future} that can be used to cancel or await completion of the blink
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit, DigitalState state, Callable<Void> callback) {
-        return DigitalOutputOperations.blinkAsync(this, delay, duration, unit, state, callback);
+        long stepNanos = validateBlinkNanos(delay, duration, unit);
+        return SignalPattern.ofNanos(state.isHigh(), stepNanos, stepNanos).repeat(duration).runAsync(
+            this::setPhysicalState,
+            callback != null ? () -> invokeCallback(callback, "blink") : null
+        );
     }
 
     /**
@@ -224,7 +248,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @return this instance for method chaining
      * @throws IOException if the underlying hardware cannot be written
+     * @deprecated use {@link SignalPattern#pulse(Duration)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput pulseHigh(int interval, TimeUnit unit) throws IOException {
         return pulse(interval, unit, DigitalState.HIGH);
     }
@@ -236,7 +262,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @return this instance for method chaining
      * @throws com.pi4j.io.exception.IOException if the underlying hardware cannot be written
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput pulseLow(int interval, TimeUnit unit) throws IOException {
         return pulse(interval, unit, DigitalState.LOW);
     }
@@ -248,7 +276,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @param callback an optional task invoked once the pulse completes, or {@code null} for none
      * @return a {@link Future} that can be used to cancel or await completion of the pulse
+     * @deprecated use {@link SignalPattern#pulse(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> pulseHighAsync(int interval, TimeUnit unit, Callable<Void> callback){
         return pulseAsync(interval, unit, DigitalState.HIGH, callback);
     }
@@ -260,7 +290,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @param callback an optional task invoked once the pulse completes, or {@code null} for none
      * @return a {@link Future} that can be used to cancel or await completion of the pulse
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> pulseLowAsync(int interval, TimeUnit unit, Callable<Void> callback){
         return pulseAsync(interval, unit, DigitalState.LOW, callback);
     }
@@ -273,7 +305,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @return this instance for method chaining
      * @throws com.pi4j.io.exception.IOException if the underlying hardware cannot be written
+     * @deprecated use {@link SignalPattern#pulse(Duration)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput pulse(int interval, TimeUnit unit) throws IOException {
         return pulse(interval, unit, DigitalState.HIGH);
     }
@@ -285,7 +319,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param state    the state to hold during the pulse
      * @return this instance for method chaining
      * @throws com.pi4j.io.exception.IOException if the underlying hardware cannot be written
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput pulse(int interval, TimeUnit unit, DigitalState state) throws IOException {
         return pulse(interval, unit, state, null);
     }
@@ -296,7 +332,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param interval the pulse duration; must be greater than zero
      * @param unit     the time unit of {@code interval}
      * @return a {@link Future} that can be used to cancel or await completion of the pulse
+     * @deprecated use {@link SignalPattern#pulse(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> pulseAsync(int interval, TimeUnit unit){
         return pulseAsync(interval, unit, DigitalState.HIGH);
     }
@@ -307,7 +345,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code interval}
      * @param state    the state to hold during the pulse
      * @return a {@link Future} that can be used to cancel or await completion of the pulse
+     * @deprecated use {@link SignalPattern#pulse(Duration, boolean)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> pulseAsync(int interval, TimeUnit unit, DigitalState state){
         return pulseAsync(interval, unit, state, null);
     }
@@ -319,7 +359,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param interval the time each state is held before toggling, also used as the number of cycles
      * @param unit     the time unit of {@code interval}
      * @return this instance for method chaining
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#repeat(int)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput blink(int interval, TimeUnit unit){
         return this.blink(interval, interval, unit);
     }
@@ -330,7 +372,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param duration the number of on/off cycles to perform
      * @param unit     the time unit of {@code delay}
      * @return this instance for method chaining
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#repeat(int)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput blink(int delay, int duration, TimeUnit unit){
         return this.blink(delay, duration, unit, DigitalState.HIGH);
     }
@@ -342,7 +386,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code delay}
      * @param state    the initial state before toggling begins
      * @return this instance for method chaining
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#repeat(int)} instead.
      */
+    @Deprecated(since = "5.0")
     default DigitalOutput blink(int delay, int duration, TimeUnit unit, DigitalState state){
         return this.blink(delay, duration, unit, state, null);
     }
@@ -354,7 +400,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param interval the time each state is held before toggling, also used as the number of cycles
      * @param unit     the time unit of {@code interval}
      * @return a {@link Future} that can be used to cancel or await completion of the blink
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int interval, TimeUnit unit){
         return this.blinkAsync(interval, interval, unit, DigitalState.HIGH);
     }
@@ -365,7 +413,9 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param duration the number of on/off cycles to perform
      * @param unit     the time unit of {@code delay}
      * @return a {@link Future} that can be used to cancel or await completion of the blink
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit){
         return this.blinkAsync(delay, duration, unit, DigitalState.HIGH);
     }
@@ -377,8 +427,51 @@ public interface DigitalOutput extends Digital<DigitalOutputConfig>,
      * @param unit     the time unit of {@code delay}
      * @param state    the initial state before toggling begins
      * @return a {@link Future} that can be used to cancel or await completion of the blink
+     * @deprecated use {@link SignalPattern#blink(Duration)} with {@link SignalPattern#runAsync(java.util.function.Consumer)} instead.
      */
+    @Deprecated(since = "5.0")
     default Future<?> blinkAsync(int delay, int duration, TimeUnit unit, DigitalState state){
         return this.blinkAsync(delay, duration, unit, state, null);
+    }
+
+    private void setPhysicalState(Boolean high) {
+        this.state(Boolean.TRUE.equals(high) ? DigitalState.HIGH : DigitalState.LOW);
+    }
+
+    private static long validateIntervalNanos(int interval, TimeUnit unit) {
+        if (interval <= 0) {
+            throw new IllegalArgumentException("A time interval of zero or less is not supported.");
+        }
+        return validateTimeUnitNanos(interval, unit);
+    }
+
+    private static long validateBlinkNanos(int delay, int duration, TimeUnit unit) {
+        if (delay <= 0) {
+            throw new IllegalArgumentException("A time interval of zero or less is not supported.");
+        }
+        if (duration <= 0) {
+            throw new IllegalArgumentException("A time duration of zero or less is not supported.");
+        }
+        return validateTimeUnitNanos(delay, unit);
+    }
+
+    private static long validateTimeUnitNanos(int interval, TimeUnit unit) {
+        return switch (unit) {
+            case NANOSECONDS -> throw new IllegalArgumentException("TimeUnit.NANOSECONDS is not supported.");
+            case MICROSECONDS -> throw new IllegalArgumentException("TimeUnit.MICROSECONDS is not supported.");
+            case DAYS -> throw new IllegalArgumentException("TimeUnit.DAYS is not supported.");
+            default -> unit.toNanos(interval);
+        };
+    }
+
+    private static void invokeCallback(Callable<Void> callback, String operation) {
+        if (callback != null) {
+            try {
+                LoggerFactory.getLogger(DigitalOutput.class).info("Calling callback from {}() method", operation);
+                callback.call();
+            } catch (Exception e) {
+                LoggerFactory.getLogger(DigitalOutput.class).error(e.getMessage(), e);
+            }
+        }
     }
 }
